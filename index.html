@@ -1,0 +1,800 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Boardly — Trello-style Kanban (Clone Hackathon)</title>
+<style>
+  :root{
+    --bg:#1d6fb8; --bg2:#155a94; --ink:#172b4d; --muted:#5e6c84; --line:#dfe1e6;
+    --card:#fff; --list:#ebecf0; --accent:#0079bf; --accent-d:#026aa7;
+    --danger:#eb5a46; --ok:#61bd4f; --radius:8px;
+    --label-green:#61bd4f; --label-yellow:#f2d600; --label-orange:#ff9f1a;
+    --label-red:#eb5a46; --label-purple:#c377e0; --label-blue:#0079bf;
+  }
+  *{box-sizing:border-box; margin:0; padding:0}
+  html,body{height:100%}
+  body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    color:var(--ink); background:var(--bg); display:flex; flex-direction:column; overflow:hidden}
+  button{font:inherit; cursor:pointer; border:none; background:none; color:inherit}
+  input,textarea,select{font:inherit; color:inherit}
+  ::placeholder{color:#8993a4}
+
+  /* ---------- top bar ---------- */
+  header{flex:0 0 auto; display:flex; align-items:center; gap:10px; padding:8px 12px;
+    background:rgba(0,0,0,.18); color:#fff; z-index:5}
+  .logo{font-weight:800; font-size:19px; letter-spacing:.3px; white-space:nowrap}
+  .logo span{opacity:.75; font-weight:600; font-size:13px}
+  .board-picker{display:flex; align-items:center; gap:6px; min-width:0; flex:1}
+  .board-picker select{max-width:240px; background:rgba(255,255,255,.16); color:#fff;
+    border:1px solid rgba(255,255,255,.25); border-radius:6px; padding:6px 8px; outline:none}
+  .board-picker select option{color:#172b4d}
+  .icon-btn{background:rgba(255,255,255,.16); color:#fff; border-radius:6px; padding:6px 10px;
+    font-size:14px; line-height:1; white-space:nowrap}
+  .icon-btn:hover{background:rgba(255,255,255,.32)}
+  .search-wrap{margin-left:auto; position:relative}
+  .search-wrap input{width:200px; padding:7px 10px 7px 28px; border-radius:6px; border:none;
+    background:rgba(255,255,255,.22); color:#fff; outline:none}
+  .search-wrap input::placeholder{color:rgba(255,255,255,.75)}
+  .search-wrap input:focus{background:#fff; color:var(--ink); width:260px}
+  .search-wrap::before{content:"\2315"; position:absolute; left:9px; top:6px; color:rgba(255,255,255,.85); z-index:1}
+  .search-wrap input:focus + .hint{color:#5e6c84}
+  .search-count{color:#fff; font-size:12px; opacity:.85; white-space:nowrap}
+
+  /* ---------- board area ---------- */
+  main{flex:1; overflow-x:auto; overflow-y:hidden; padding:14px 12px 12px}
+  #lists{display:flex; gap:12px; align-items:flex-start; height:100%; min-width:min-content}
+  .list{flex:0 0 272px; max-height:100%; display:flex; flex-direction:column;
+    background:var(--list); border-radius:var(--radius); box-shadow:0 1px 2px rgba(0,0,0,.2)}
+  .list.dragging{opacity:.45}
+  .list-head{display:flex; align-items:center; gap:4px; padding:10px 8px 6px 12px; cursor:grab}
+  .list-head h2{font-size:14px; font-weight:700; flex:1; min-width:0; overflow:hidden;
+    text-overflow:ellipsis; white-space:nowrap}
+  .list-head h2 input{width:100%; padding:3px 5px; border:2px solid var(--accent); border-radius:4px; outline:none}
+  .list-head .grip{color:#8993a4; font-size:13px; cursor:grab; padding:2px}
+  .list-menu-btn{color:#6b778c; padding:2px 7px; border-radius:4px; font-size:16px; line-height:1}
+  .list-menu-btn:hover{background:#d9dce2}
+  .cards{overflow-y:auto; padding:2px 8px 4px; min-height:40px; display:flex; flex-direction:column; gap:8px}
+  .cards.drag-over{outline:2px dashed var(--accent); outline-offset:-2px; border-radius:6px; background:#dfe9f2}
+  .card{background:var(--card); border-radius:6px; padding:8px 10px; box-shadow:0 1px 2px rgba(9,30,66,.25);
+    cursor:pointer; user-select:none}
+  .card:hover{background:#f4f5f7}
+  .card.dragging{opacity:.4; transform:rotate(2deg)}
+  .card.hidden-by-search{display:none}
+  .card-labels{display:flex; flex-wrap:wrap; gap:4px; margin-bottom:6px}
+  .card-labels:empty{display:none}
+  .lbl{display:inline-block; min-width:34px; height:8px; border-radius:4px; padding:0 6px;
+    font-size:10px; line-height:16px; color:#fff; font-weight:700}
+  .lbl.green{background:var(--label-green)} .lbl.yellow{background:var(--label-yellow); color:#6b4e00}
+  .lbl.orange{background:var(--label-orange)} .lbl.red{background:var(--label-red)}
+  .lbl.purple{background:var(--label-purple)} .lbl.blue{background:var(--label-blue)}
+  .card-title{font-size:14px; line-height:1.35; word-break:break-word}
+  .card-meta{display:flex; flex-wrap:wrap; gap:10px; margin-top:7px; font-size:12px; color:var(--muted)}
+  .card-meta .due{padding:1px 6px; border-radius:3px; background:#eaecef}
+  .card-meta .due.overdue{background:#fbedeb; color:#c9372c; font-weight:700}
+  .card-meta .due.soon{background:#fef5d8; color:#7a5c00}
+  .card-desc-icon{color:#8993a4}
+  .add-card{margin:4px 8px 8px; padding:7px 10px; border-radius:6px; color:var(--muted);
+    text-align:left; font-size:14px}
+  .add-card:hover{background:#d9dce2; color:var(--ink)}
+  .composer{margin:4px 8px 8px}
+  .composer textarea{width:100%; min-height:64px; resize:vertical; padding:8px 10px; border:none;
+    border-radius:6px; box-shadow:0 1px 2px rgba(9,30,66,.25); outline:none; font-size:14px}
+  .composer .row{display:flex; gap:6px; margin-top:6px}
+  .btn{background:var(--accent); color:#fff; border-radius:6px; padding:7px 12px; font-size:14px}
+  .btn:hover{background:var(--accent-d)}
+  .btn.ghost{background:transparent; color:var(--muted)}
+  .btn.ghost:hover{background:#d9dce2}
+  .btn.danger{background:var(--danger)}
+  .btn.danger:hover{background:#d1533f}
+  .add-list{flex:0 0 272px; background:rgba(255,255,255,.22); color:#fff; border-radius:var(--radius);
+    padding:10px 12px; text-align:left; font-size:14px; height:fit-content}
+  .add-list:hover{background:rgba(255,255,255,.32)}
+  .add-list .composer{background:var(--list); border-radius:var(--radius); padding:8px; margin:-10px -12px}
+  .add-list .composer input{width:100%; padding:8px 10px; border:2px solid var(--accent); border-radius:4px; outline:none}
+  .empty-state{color:#fff; padding:60px 20px; text-align:center; max-width:520px; margin:0 auto}
+  .empty-state h2{margin-bottom:8px; font-size:22px}
+  .empty-state p{opacity:.9; line-height:1.5}
+
+  /* ---------- footer ---------- */
+  footer{flex:0 0 auto; padding:6px 14px; font-size:12px; color:rgba(255,255,255,.85);
+    background:rgba(0,0,0,.18); display:flex; gap:16px; flex-wrap:wrap; align-items:center}
+  footer kbd{background:rgba(255,255,255,.18); border-radius:3px; padding:0 5px; font-family:inherit}
+  footer .spacer{flex:1}
+
+  /* ---------- modal ---------- */
+  .overlay{position:fixed; inset:0; background:rgba(9,30,66,.55); display:flex; justify-content:center;
+    align-items:flex-start; padding:48px 12px 12px; z-index:20; overflow-y:auto}
+  .overlay[hidden]{display:none}
+  .modal{background:#f4f5f7; width:100%; max-width:720px; border-radius:10px; padding:18px 20px 20px;
+    box-shadow:0 8px 32px rgba(0,0,0,.35)}
+  .modal h2{font-size:18px; margin-bottom:4px}
+  .modal h2 input{width:100%; border:none; background:transparent; font-size:18px; font-weight:700;
+    padding:4px 6px; border-radius:4px; outline:none}
+  .modal h2 input:focus{background:#fff; box-shadow:0 0 0 2px var(--accent)}
+  .modal .in-list{font-size:13px; color:var(--muted); margin-bottom:14px}
+  .modal h3{font-size:12px; text-transform:uppercase; letter-spacing:.6px; color:var(--muted); margin:16px 0 6px}
+  .modal textarea{width:100%; min-height:80px; resize:vertical; padding:8px 10px; border:1px solid var(--line);
+    border-radius:6px; outline:none; background:#fff}
+  .modal textarea:focus{border-color:var(--accent); box-shadow:0 0 0 2px rgba(0,121,191,.25)}
+  .label-picker{display:flex; gap:6px; flex-wrap:wrap}
+  .label-picker .lbl{height:26px; min-width:56px; text-align:center; line-height:26px; cursor:pointer;
+    opacity:.45; border:2px solid transparent}
+  .label-picker .lbl.on{opacity:1; border-color:#172b4d}
+  .due-row{display:flex; gap:8px; align-items:center; flex-wrap:wrap}
+  .due-row input[type=date]{padding:6px 8px; border:1px solid var(--line); border-radius:6px; background:#fff}
+  .checklist{display:flex; flex-direction:column; gap:6px}
+  .check-item{display:flex; align-items:center; gap:8px; background:#fff; border:1px solid var(--line);
+    border-radius:6px; padding:6px 8px}
+  .check-item input[type=checkbox]{width:16px; height:16px; accent-color:var(--accent)}
+  .check-item span{flex:1; font-size:14px}
+  .check-item span.done{text-decoration:line-through; color:var(--muted)}
+  .check-item .del{color:#8993a4; font-size:16px; padding:0 4px}
+  .check-item .del:hover{color:var(--danger)}
+  .check-add{display:flex; gap:6px; margin-top:6px}
+  .check-add input{flex:1; padding:7px 9px; border:1px solid var(--line); border-radius:6px; background:#fff; outline:none}
+  .modal .actions{display:flex; gap:8px; flex-wrap:wrap; margin-top:20px; align-items:center}
+  .modal .actions .spacer{flex:1}
+  .modal select{padding:7px 8px; border:1px solid var(--line); border-radius:6px; background:#fff}
+  .modal .close-x{float:right; font-size:20px; color:var(--muted); padding:2px 8px; border-radius:6px}
+  .modal .close-x:hover{background:#e2e4e9}
+  .progress{height:6px; background:#dfe1e6; border-radius:3px; overflow:hidden; margin-top:4px}
+  .progress i{display:block; height:100%; background:var(--ok)}
+
+  /* ---------- popover menu ---------- */
+  .menu{position:fixed; z-index:30; background:#fff; border-radius:8px; box-shadow:0 4px 16px rgba(0,0,0,.25);
+    padding:6px; min-width:200px}
+  .menu[hidden]{display:none}
+  .menu button{display:block; width:100%; text-align:left; padding:8px 10px; border-radius:4px; font-size:14px}
+  .menu button:hover{background:#f4f5f7}
+  .menu button.danger{color:#c9372c}
+  .menu hr{border:none; border-top:1px solid var(--line); margin:5px 0}
+  .menu .menu-title{font-size:12px; color:var(--muted); text-align:center; padding:4px 0 6px; font-weight:700}
+
+  .toast{position:fixed; bottom:44px; left:50%; transform:translateX(-50%); background:#172b4d; color:#fff;
+    padding:9px 16px; border-radius:6px; font-size:14px; z-index:40; box-shadow:0 4px 16px rgba(0,0,0,.3)}
+  .toast[hidden]{display:none}
+
+  /* ---------- responsive ---------- */
+  @media (max-width:760px){
+    .search-wrap input{width:130px}
+    .search-wrap input:focus{width:170px}
+    .logo span{display:none}
+    .board-picker select{max-width:140px}
+    .search-count{display:none}
+  }
+  @media (max-width:520px){
+    header{flex-wrap:wrap; padding:8px}
+    .search-wrap{margin-left:0; flex:1}
+    .search-wrap input{width:100%}
+    .search-wrap input:focus{width:100%}
+    .list{flex-basis:260px}
+    footer .keys{display:none}
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">Boardly <span>kanban boards</span></div>
+  <div class="board-picker">
+    <select id="boardSelect" aria-label="Current board"></select>
+    <button class="icon-btn" id="newBoardBtn" title="New board">+ Board</button>
+    <button class="icon-btn" id="renameBoardBtn" title="Rename board">✎</button>
+    <button class="icon-btn" id="deleteBoardBtn" title="Delete board">🗑</button>
+  </div>
+  <div class="search-wrap">
+    <input id="searchInput" type="search" placeholder="Search cards…  ( / )" aria-label="Search cards">
+  </div>
+  <span class="search-count" id="searchCount"></span>
+  <button class="icon-btn" id="exportBtn" title="Export all boards as JSON">⇩ Export</button>
+  <button class="icon-btn" id="importBtn" title="Import boards from JSON">⇧ Import</button>
+  <input type="file" id="importFile" accept=".json,application/json" hidden>
+</header>
+
+<main id="boardArea">
+  <div id="lists" aria-label="Board lists"></div>
+</main>
+
+<footer>
+  <span>Boardly — a clean-room Trello-style kanban board. Clone Hackathon educational replica; <strong>not affiliated with Trello or Atlassian</strong>. All data stays in your browser (localStorage).</span>
+  <span class="spacer"></span>
+  <span class="keys"><kbd>n</kbd> new card &nbsp; <kbd>/</kbd> search &nbsp; <kbd>Esc</kbd> close</span>
+</footer>
+
+<!-- card detail modal -->
+<div class="overlay" id="overlay" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Card details">
+    <button class="close-x" id="modalClose" title="Close (Esc)">✕</button>
+    <h2><input id="cardTitleInput" aria-label="Card title"></h2>
+    <div class="in-list" id="cardListLabel"></div>
+
+    <h3>Labels</h3>
+    <div class="label-picker" id="labelPicker"></div>
+
+    <h3>Due date</h3>
+    <div class="due-row">
+      <input type="date" id="dueInput">
+      <button class="btn ghost" id="clearDueBtn">Clear</button>
+    </div>
+
+    <h3>Description</h3>
+    <textarea id="descInput" placeholder="Add a more detailed description…"></textarea>
+
+    <h3 id="checklistHeading">Checklist</h3>
+    <div class="progress" id="checkProgress" hidden><i></i></div>
+    <div class="checklist" id="checklist"></div>
+    <div class="check-add">
+      <input id="checkAddInput" placeholder="Add a checklist item…" aria-label="Add checklist item">
+      <button class="btn" id="checkAddBtn">Add</button>
+    </div>
+
+    <div class="actions">
+      <label for="moveSelect">Move to</label>
+      <select id="moveSelect"></select>
+      <span class="spacer"></span>
+      <button class="btn danger" id="deleteCardBtn">Delete card</button>
+      <button class="btn" id="modalDone">Done</button>
+    </div>
+  </div>
+</div>
+
+<!-- list menu popover -->
+<div class="menu" id="listMenu" hidden>
+  <div class="menu-title">List actions</div>
+  <button id="menuRenameList">Rename list</button>
+  <button id="menuMoveLeft">Move list left</button>
+  <button id="menuMoveRight">Move list right</button>
+  <hr>
+  <button class="danger" id="menuDeleteList">Delete list (and its cards)</button>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script>
+"use strict";
+/* Boardly — clean-room kanban. Zero dependencies. Data in localStorage. */
+/* ================= data layer ================= */
+const STORE_KEY = "boardly.v1";
+const LABELS = [
+  { id: "green",  name: "Green",  cls: "green"  },
+  { id: "yellow", name: "Yellow", cls: "yellow" },
+  { id: "orange", name: "Orange", cls: "orange" },
+  { id: "red",    name: "Red",    cls: "red"    },
+  { id: "purple", name: "Purple", cls: "purple" },
+  { id: "blue",   name: "Blue",   cls: "blue"   },
+];
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+
+function seedData() {
+  const d = (offsetDays) => {
+    const t = new Date(); t.setDate(t.getDate() + offsetDays);
+    return t.toISOString().slice(0, 10);
+  };
+  return {
+    activeBoardId: "b-demo",
+    boards: [{
+      id: "b-demo", name: "Website Redesign",
+      lists: [
+        { id: "l-1", title: "Backlog", cards: [
+          { id: uid(), title: "Audit current homepage copy", desc: "Read every section, flag jargon and stale claims.", labels: ["blue"], due: d(5), checklist: [
+            { id: uid(), text: "Screenshot each section", done: true },
+            { id: uid(), text: "List claims to verify", done: false },
+            { id: uid(), text: "Draft replacement copy", done: false } ] },
+          { id: uid(), title: "Competitor teardown (3 sites)", desc: "", labels: ["purple"], due: "", checklist: [] },
+          { id: uid(), title: "Pick a new type scale", desc: "Headings + body, must stay legible at 390px.", labels: [], due: d(9), checklist: [] },
+        ]},
+        { id: "l-2", title: "In Progress", cards: [
+          { id: uid(), title: "Wireframe the new pricing page", desc: "Three tiers, annual/monthly toggle, FAQ below the fold.", labels: ["green", "yellow"], due: d(1), checklist: [
+            { id: uid(), text: "Mobile wireframe", done: true },
+            { id: uid(), text: "Desktop wireframe", done: true },
+            { id: uid(), text: "Review with Sam", done: false } ] },
+          { id: uid(), title: "Rewrite hero headline", desc: "", labels: ["orange"], due: d(-1), checklist: [] },
+        ]},
+        { id: "l-3", title: "Review", cards: [
+          { id: uid(), title: "Homepage hero mock", desc: "Two variants: photo-led vs type-led.", labels: ["red"], due: d(2), checklist: [] },
+        ]},
+        { id: "l-4", title: "Done", cards: [
+          { id: uid(), title: "Set up Boardly demo board", desc: "Seed data for the Clone Hackathon Round 1 demo.", labels: ["green"], due: "", checklist: [
+            { id: uid(), text: "Lists created", done: true },
+            { id: uid(), text: "Cards seeded", done: true } ] },
+        ]},
+      ],
+    }],
+  };
+}
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORE_KEY);
+    if (!raw) return seedData();
+    const parsed = JSON.parse(raw);
+    if (!parsed || !Array.isArray(parsed.boards) || !parsed.boards.length) return seedData();
+    if (!parsed.boards.some(b => b.id === parsed.activeBoardId)) parsed.activeBoardId = parsed.boards[0].id;
+    return parsed;
+  } catch (e) { console.warn("Boardly: stored data unreadable, reseeding.", e); return seedData(); }
+}
+function saveState() { localStorage.setItem(STORE_KEY, JSON.stringify(state)); }
+
+let state = loadState();
+let searchQuery = "";
+let openCard = null;          // { boardId, listId, cardId } of modal card
+let menuListId = null;        // list whose popover menu is open
+let dragCard = null;          // { listId, cardId } being dragged
+let dragList = null;          // list id being dragged
+
+const $ = (s) => document.querySelector(s);
+const listsEl = $("#lists"), boardSelect = $("#boardSelect"), searchInput = $("#searchInput");
+
+function activeBoard() { return state.boards.find(b => b.id === state.activeBoardId) || state.boards[0]; }
+function findList(board, listId) { return board.lists.find(l => l.id === listId); }
+function findCard(list, cardId) { return list.cards.find(c => c.id === cardId); }
+function esc(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function toast(msg) {
+  const t = $("#toast"); t.textContent = msg; t.hidden = false;
+  clearTimeout(t._timer); t._timer = setTimeout(() => { t.hidden = true; }, 2600);
+}
+function dueClass(due) {
+  if (!due) return "";
+  const today = new Date().toISOString().slice(0, 10);
+  if (due < today) return "overdue";
+  const soon = new Date(); soon.setDate(soon.getDate() + 2);
+  return due <= soon.toISOString().slice(0, 10) ? "soon" : "";
+}
+function fmtDue(due) {
+  if (!due) return "";
+  const d = new Date(due + "T12:00:00");
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+/* ================= rendering ================= */
+function render() { renderBoardPicker(); renderLists(); updateSearchCount(); }
+
+function renderBoardPicker() {
+  boardSelect.innerHTML = state.boards.map(b =>
+    `<option value="${b.id}"${b.id === state.activeBoardId ? " selected" : ""}>${esc(b.name)}</option>`).join("");
+}
+
+function cardMatches(card, q) {
+  if (!q) return true;
+  const hay = (card.title + " " + (card.desc || "") + " " + card.labels.join(" ")).toLowerCase();
+  return hay.includes(q);
+}
+
+function renderLists() {
+  const board = activeBoard();
+  listsEl.innerHTML = "";
+  if (!board.lists.length) {
+    listsEl.innerHTML = `<div class="empty-state"><h2>No lists yet</h2>
+      <p>This board is empty. Add your first list to start organising cards — or switch to another board above.</p></div>`;
+  }
+  board.lists.forEach(list => listsEl.appendChild(renderList(board, list)));
+  listsEl.appendChild(renderAddList());
+}
+
+function renderList(board, list) {
+  const el = document.createElement("section");
+  el.className = "list"; el.dataset.listId = list.id;
+  el.draggable = true;
+
+  const head = document.createElement("div");
+  head.className = "list-head";
+  head.innerHTML = `<span class="grip" title="Drag to reorder list">⠿</span>
+    <h2 title="${esc(list.title)}">${esc(list.title)}</h2>
+    <span class="card-count" style="font-size:12px;color:#5e6c84">${list.cards.length}</span>
+    <button class="list-menu-btn" title="List actions" aria-label="List actions">•••</button>`;
+  head.querySelector(".list-menu-btn").addEventListener("click", (e) => { e.stopPropagation(); openListMenu(list.id, e.currentTarget); });
+  head.querySelector("h2").addEventListener("dblclick", () => startRenameList(el, list));
+  el.appendChild(head);
+
+  const cardsEl = document.createElement("div");
+  cardsEl.className = "cards";
+  cardsEl.dataset.listId = list.id;
+  list.cards.forEach(card => cardsEl.appendChild(renderCard(board, list, card)));
+  el.appendChild(cardsEl);
+
+  const addBtn = document.createElement("button");
+  addBtn.className = "add-card"; addBtn.textContent = "+ Add a card";
+  addBtn.addEventListener("click", () => openComposer(el, list));
+  el.appendChild(addBtn);
+
+  /* list drag-and-drop */
+  el.addEventListener("dragstart", (e) => {
+    if (dragCard) return;               // a card drag takes precedence
+    dragList = list.id; el.classList.add("dragging");
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/boardly-list", list.id);
+  });
+  el.addEventListener("dragend", () => { dragList = null; el.classList.remove("dragging"); render(); });
+  el.addEventListener("dragover", (e) => {
+    if (!dragList || dragList === list.id) return;
+    e.preventDefault();
+    const after = afterElement(listsEl, e.clientX, true);
+    if (after !== el) listsEl.insertBefore(el, after);
+  });
+  el.addEventListener("drop", (e) => {
+    if (!dragList || dragList === list.id) return;
+    e.preventDefault();
+    const from = board.lists.findIndex(l => l.id === dragList);
+    const to = [...listsEl.querySelectorAll(".list")].findIndex(n => n.dataset.listId === dragList);
+    const [moved] = board.lists.splice(from, 1);
+    board.lists.splice(Math.max(0, to), 0, moved);
+    saveState(); render();
+  });
+
+  /* card drop targets live on the cards container */
+  cardsEl.addEventListener("dragover", (e) => {
+    if (!dragCard) return;
+    e.preventDefault(); e.dataTransfer.dropEffect = "move";
+    cardsEl.classList.add("drag-over");
+    const after = afterElement(cardsEl, e.clientY, false);
+    const ghost = cardsEl.querySelector(".card.dragging");
+    if (ghost) cardsEl.insertBefore(ghost, after);
+  });
+  cardsEl.addEventListener("dragleave", () => cardsEl.classList.remove("drag-over"));
+  cardsEl.addEventListener("drop", (e) => {
+    if (!dragCard) return;
+    e.preventDefault(); cardsEl.classList.remove("drag-over");
+    moveCardTo(dragCard.listId, dragCard.cardId, list.id,
+      [...cardsEl.querySelectorAll(".card")].findIndex(n => n.classList.contains("dragging")));
+  });
+  return el;
+}
+
+function afterElement(container, pos, horizontal) {
+  const els = [...container.children].filter(n =>
+    (horizontal ? n.classList.contains("list") : n.classList.contains("card")) && !n.classList.contains("dragging"));
+  return els.reduce((closest, child) => {
+    const r = child.getBoundingClientRect();
+    const offset = (horizontal ? pos - r.left - r.width / 2 : pos - r.top - r.height / 2);
+    return (offset < 0 && offset > closest.offset) ? { offset, element: child } : closest;
+  }, { offset: Number.NEGATIVE_INFINITY }).element || null;
+}
+
+function renderCard(board, list, card) {
+  const el = document.createElement("article");
+  el.className = "card"; el.dataset.cardId = card.id; el.draggable = true;
+  const done = card.checklist.filter(i => i.done).length;
+  const total = card.checklist.length;
+  el.innerHTML = `
+    <div class="card-labels">${card.labels.map(l => {
+      const def = LABELS.find(x => x.id === l) || { name: l, cls: "blue" };
+      return `<span class="lbl ${def.cls}" title="${esc(def.name)}">${esc(def.name)}</span>`;
+    }).join("")}</div>
+    <div class="card-title">${esc(card.title)}</div>
+    <div class="card-meta">
+      ${card.desc ? `<span class="card-desc-icon" title="Has description">☰</span>` : ""}
+      ${card.due ? `<span class="due ${dueClass(card.due)}" title="Due ${esc(card.due)}">◷ ${fmtDue(card.due)}</span>` : ""}
+      ${total ? `<span title="Checklist ${done}/${total}">☑ ${done}/${total}</span>` : ""}
+    </div>`;
+  if (searchQuery && !cardMatches(card, searchQuery)) el.classList.add("hidden-by-search");
+  el.addEventListener("click", () => openCardModal(board.id, list.id, card.id));
+  el.addEventListener("dragstart", (e) => {
+    dragCard = { listId: list.id, cardId: card.id };
+    el.classList.add("dragging");
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/boardly-card", card.id);
+    e.stopPropagation();
+  });
+  el.addEventListener("dragend", () => { dragCard = null; document.querySelectorAll(".drag-over").forEach(n => n.classList.remove("drag-over")); render(); });
+  return el;
+}
+
+function renderAddList() {
+  const wrap = document.createElement("div");
+  wrap.className = "add-list";
+  const btn = document.createElement("button");
+  btn.textContent = "+ Add another list"; btn.style.cssText = "color:#fff;width:100%;text-align:left";
+  btn.addEventListener("click", () => {
+    wrap.innerHTML = "";
+    const c = document.createElement("div");
+    c.className = "composer";
+    c.innerHTML = `<input id="newListInput" placeholder="List title…" aria-label="New list title">
+      <div class="row"><button class="btn" id="newListAdd">Add list</button>
+      <button class="btn ghost" id="newListCancel">✕</button></div>`;
+    wrap.appendChild(c);
+    const input = c.querySelector("#newListInput"); input.focus();
+    const commit = () => {
+      const title = input.value.trim();
+      if (!title) { render(); return; }
+      activeBoard().lists.push({ id: uid(), title, cards: [] });
+      saveState(); render(); toast("List added");
+    };
+    c.querySelector("#newListAdd").addEventListener("click", commit);
+    c.querySelector("#newListCancel").addEventListener("click", render);
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") commit(); if (e.key === "Escape") render(); });
+  });
+  wrap.appendChild(btn);
+  return wrap;
+}
+
+function openComposer(listEl, list) {
+  const btn = listEl.querySelector(".add-card"); if (!btn) return;
+  btn.style.display = "none";
+  const c = document.createElement("div");
+  c.className = "composer";
+  c.innerHTML = `<textarea placeholder="Enter a title for this card…" aria-label="New card title"></textarea>
+    <div class="row"><button class="btn">Add card</button><button class="btn ghost">✕</button></div>`;
+  listEl.insertBefore(c, btn);
+  const ta = c.querySelector("textarea"); ta.focus();
+  const commit = () => {
+    const title = ta.value.trim();
+    if (title) { list.cards.push({ id: uid(), title, desc: "", labels: [], due: "", checklist: [] }); saveState(); }
+    render();
+    // keep the composer open for rapid entry
+    const fresh = listsEl.querySelector(`[data-list-id="${list.id}"]`);
+    if (fresh && title) openComposer(fresh, findList(activeBoard(), list.id));
+  };
+  c.querySelector(".btn").addEventListener("click", commit);
+  c.querySelector(".ghost").addEventListener("click", render);
+  ta.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); commit(); } if (e.key === "Escape") render(); });
+}
+
+function updateSearchCount() {
+  const el = $("#searchCount");
+  if (!searchQuery) { el.textContent = ""; return; }
+  let shown = 0, total = 0;
+  activeBoard().lists.forEach(l => l.cards.forEach(c => { total++; if (cardMatches(c, searchQuery)) shown++; }));
+  el.textContent = `${shown} of ${total} cards`;
+}
+
+/* ================= list menu / rename ================= */
+function openListMenu(listId, anchor) {
+  menuListId = listId;
+  const menu = $("#listMenu");
+  const r = anchor.getBoundingClientRect();
+  menu.style.left = Math.min(r.left, window.innerWidth - 220) + "px";
+  menu.style.top = (r.bottom + 6) + "px";
+  menu.hidden = false;
+}
+function closeListMenu() { $("#listMenu").hidden = true; menuListId = null; }
+function startRenameList(listEl, list) {
+  const h2 = listEl.querySelector("h2");
+  const input = document.createElement("input");
+  input.value = list.title; input.setAttribute("aria-label", "Rename list");
+  h2.replaceWith(input); input.focus(); input.select();
+  const commit = (saveIt) => {
+    if (saveIt && input.value.trim()) { list.title = input.value.trim(); saveState(); }
+    render();
+  };
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") commit(true); if (e.key === "Escape") commit(false); });
+  input.addEventListener("blur", () => commit(true));
+}
+
+$("#menuRenameList").addEventListener("click", () => {
+  const list = findList(activeBoard(), menuListId); closeListMenu();
+  if (list) startRenameList(listsEl.querySelector(`[data-list-id="${list.id}"]`), list);
+});
+$("#menuMoveLeft").addEventListener("click", () => shiftList(-1));
+$("#menuMoveRight").addEventListener("click", () => shiftList(1));
+function shiftList(dir) {
+  const board = activeBoard();
+  const i = board.lists.findIndex(l => l.id === menuListId); closeListMenu();
+  const j = i + dir;
+  if (i < 0 || j < 0 || j >= board.lists.length) return;
+  [board.lists[i], board.lists[j]] = [board.lists[j], board.lists[i]];
+  saveState(); render();
+}
+$("#menuDeleteList").addEventListener("click", () => {
+  const board = activeBoard();
+  const list = findList(board, menuListId); closeListMenu();
+  if (!list) return;
+  if (!confirm(`Delete list "${list.title}" and its ${list.cards.length} card(s)?`)) return;
+  board.lists = board.lists.filter(l => l.id !== list.id);
+  saveState(); render(); toast("List deleted");
+});
+document.addEventListener("click", (e) => {
+  if (!e.target.closest("#listMenu") && !e.target.closest(".list-menu-btn")) closeListMenu();
+});
+
+/* ================= card move (drag + menu) ================= */
+function moveCardTo(fromListId, cardId, toListId, toIndex) {
+  const board = activeBoard();
+  const from = findList(board, fromListId), to = findList(board, toListId);
+  if (!from || !to) return;
+  const idx = from.cards.findIndex(c => c.id === cardId);
+  if (idx < 0) return;
+  const [card] = from.cards.splice(idx, 1);
+  let pos = (typeof toIndex === "number" && toIndex >= 0) ? toIndex : to.cards.length;
+  if (from === to && idx < pos) pos--;   // removal shifted indices
+  to.cards.splice(Math.min(pos, to.cards.length), 0, card);
+  saveState(); render();
+}
+
+/* ================= card modal ================= */
+function openCardModal(boardId, listId, cardId) {
+  const board = state.boards.find(b => b.id === boardId);
+  const list = findList(board, listId), card = findCard(list, cardId);
+  if (!card) return;
+  openCard = { boardId, listId, cardId };
+  $("#cardTitleInput").value = card.title;
+  $("#cardListLabel").textContent = `in list “${list.title}” on board “${board.name}”`;
+  $("#dueInput").value = card.due || "";
+  $("#descInput").value = card.desc || "";
+  renderLabelPicker(card);
+  renderChecklist(card);
+  const move = $("#moveSelect");
+  move.innerHTML = board.lists.map(l =>
+    `<option value="${l.id}"${l.id === listId ? " selected" : ""}>${esc(l.title)}</option>`).join("");
+  move.onchange = () => {
+    moveCardTo(listId, cardId, move.value, undefined);
+    openCard.listId = move.value;
+    $("#cardListLabel").textContent = `in list “${findList(board, move.value).title}” on board “${board.name}”`;
+    toast("Card moved");
+  };
+  $("#overlay").hidden = false;
+  $("#cardTitleInput").focus();
+}
+function closeCardModal() {
+  if (!openCard) return;
+  persistModalEdits();
+  openCard = null;
+  $("#overlay").hidden = true;
+  render();
+}
+function currentModalCard() {
+  if (!openCard) return null;
+  const board = state.boards.find(b => b.id === openCard.boardId);
+  const list = board && findList(board, openCard.listId);
+  return list ? findCard(list, openCard.cardId) : null;
+}
+function persistModalEdits() {
+  const card = currentModalCard(); if (!card) return;
+  card.title = $("#cardTitleInput").value.trim() || card.title;
+  card.desc = $("#descInput").value;
+  card.due = $("#dueInput").value || "";
+  saveState();
+}
+function renderLabelPicker(card) {
+  const wrap = $("#labelPicker");
+  wrap.innerHTML = LABELS.map(l =>
+    `<span class="lbl ${l.cls}${card.labels.includes(l.id) ? " on" : ""}" data-label="${l.id}" title="${l.name}">${l.name}</span>`).join("");
+  wrap.querySelectorAll(".lbl").forEach(el => el.addEventListener("click", () => {
+    const id = el.dataset.label;
+    card.labels = card.labels.includes(id) ? card.labels.filter(x => x !== id) : [...card.labels, id];
+    saveState(); renderLabelPicker(card); render();
+  }));
+}
+function renderChecklist(card) {
+  const wrap = $("#checklist");
+  const total = card.checklist.length, done = card.checklist.filter(i => i.done).length;
+  $("#checklistHeading").textContent = total ? `Checklist ${done}/${total}` : "Checklist";
+  const bar = $("#checkProgress");
+  bar.hidden = !total;
+  bar.firstElementChild.style.width = total ? (done / total * 100) + "%" : "0%";
+  wrap.innerHTML = "";
+  card.checklist.forEach(item => {
+    const row = document.createElement("div");
+    row.className = "check-item";
+    row.innerHTML = `<input type="checkbox"${item.done ? " checked" : ""} aria-label="Checklist item done">
+      <span class="${item.done ? "done" : ""}"></span><button class="del" title="Remove item">✕</button>`;
+    row.querySelector("span").textContent = item.text;
+    row.querySelector("input").addEventListener("change", (e) => {
+      item.done = e.target.checked; saveState(); renderChecklist(card); render();
+    });
+    row.querySelector(".del").addEventListener("click", () => {
+      card.checklist = card.checklist.filter(i => i.id !== item.id);
+      saveState(); renderChecklist(card); render();
+    });
+    wrap.appendChild(row);
+  });
+}
+$("#checkAddBtn").addEventListener("click", addCheckItem);
+$("#checkAddInput").addEventListener("keydown", (e) => { if (e.key === "Enter") addCheckItem(); });
+function addCheckItem() {
+  const card = currentModalCard(); if (!card) return;
+  const input = $("#checkAddInput");
+  const text = input.value.trim(); if (!text) return;
+  card.checklist.push({ id: uid(), text, done: false });
+  input.value = ""; saveState(); renderChecklist(card); render();
+}
+$("#modalClose").addEventListener("click", closeCardModal);
+$("#modalDone").addEventListener("click", closeCardModal);
+$("#overlay").addEventListener("click", (e) => { if (e.target === e.currentTarget) closeCardModal(); });
+$("#cardTitleInput").addEventListener("change", persistModalEdits);
+$("#descInput").addEventListener("change", persistModalEdits);
+$("#dueInput").addEventListener("change", persistModalEdits);
+$("#clearDueBtn").addEventListener("click", () => { $("#dueInput").value = ""; persistModalEdits(); });
+$("#deleteCardBtn").addEventListener("click", () => {
+  const card = currentModalCard(); if (!card) return;
+  if (!confirm(`Delete card "${card.title}"?`)) return;
+  const board = state.boards.find(b => b.id === openCard.boardId);
+  const list = findList(board, openCard.listId);
+  list.cards = list.cards.filter(c => c.id !== card.id);
+  saveState(); openCard = null; $("#overlay").hidden = true; render(); toast("Card deleted");
+});
+
+/* ================= boards ================= */
+boardSelect.addEventListener("change", () => { state.activeBoardId = boardSelect.value; saveState(); render(); });
+$("#newBoardBtn").addEventListener("click", () => {
+  const name = prompt("Name for the new board:", "Untitled board");
+  if (!name || !name.trim()) return;
+  const board = { id: uid(), name: name.trim(), lists: [
+    { id: uid(), title: "To Do", cards: [] },
+    { id: uid(), title: "Doing", cards: [] },
+    { id: uid(), title: "Done", cards: [] },
+  ]};
+  state.boards.push(board); state.activeBoardId = board.id;
+  saveState(); render(); toast(`Board “${board.name}” created`);
+});
+$("#renameBoardBtn").addEventListener("click", () => {
+  const board = activeBoard();
+  const name = prompt("Rename board:", board.name);
+  if (!name || !name.trim()) return;
+  board.name = name.trim(); saveState(); render();
+});
+$("#deleteBoardBtn").addEventListener("click", () => {
+  if (state.boards.length <= 1) { toast("You need at least one board"); return; }
+  const board = activeBoard();
+  if (!confirm(`Delete board "${board.name}" with all its lists and cards?`)) return;
+  state.boards = state.boards.filter(b => b.id !== board.id);
+  state.activeBoardId = state.boards[0].id;
+  saveState(); render(); toast("Board deleted");
+});
+
+/* ================= search ================= */
+searchInput.addEventListener("input", () => {
+  searchQuery = searchInput.value.trim().toLowerCase();
+  renderLists(); updateSearchCount();
+});
+
+/* ================= export / import ================= */
+function download(filename, text) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+  a.download = filename; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+$("#exportBtn").addEventListener("click", () => {
+  download("boardly-boards.json", JSON.stringify(state, null, 2));
+  toast("Exported all boards as JSON");
+});
+$("#importBtn").addEventListener("click", () => $("#importFile").click());
+$("#importFile").addEventListener("change", (e) => {
+  const file = e.target.files[0]; e.target.value = "";
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const data = JSON.parse(reader.result);
+      const incoming = Array.isArray(data) ? data : data.boards;
+      if (!Array.isArray(incoming) || !incoming.length) throw new Error("no boards found");
+      const valid = incoming.filter(b => b && typeof b.name === "string" && Array.isArray(b.lists));
+      if (!valid.length) throw new Error("no valid boards");
+      valid.forEach(b => {
+        b.id = uid(); // avoid id collisions with existing boards
+        b.lists.forEach(l => { l.id = uid(); l.cards.forEach(c => { c.id = uid(); }); });
+        state.boards.push(b);
+      });
+      state.activeBoardId = valid[valid.length - 1].id;
+      saveState(); render();
+      toast(`Imported ${valid.length} board(s)`);
+    } catch (err) { toast("Import failed: " + err.message); }
+  };
+  reader.readAsText(file);
+});
+
+/* ================= keyboard shortcuts ================= */
+document.addEventListener("keydown", (e) => {
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "");
+  if (e.key === "Escape") {
+    if (!$("#overlay").hidden) { closeCardModal(); return; }
+    if (!$("#listMenu").hidden) { closeListMenu(); return; }
+    if (typing) { document.activeElement.blur(); searchInput.value = ""; searchQuery = ""; renderLists(); updateSearchCount(); }
+    return;
+  }
+  if (typing) return;
+  if (e.key === "/") { e.preventDefault(); searchInput.focus(); }
+  if (e.key === "n" || e.key === "N") {
+    const board = activeBoard();
+    if (!board.lists.length) { toast("Add a list first"); return; }
+    const first = listsEl.querySelector(`[data-list-id="${board.lists[0].id}"]`);
+    if (first) openComposer(first, board.lists[0]);
+  }
+});
+
+/* ================= init ================= */
+if (!localStorage.getItem(STORE_KEY)) saveState(); // persist the seed on first run
+render();
+</script>
+</body>
+</html>
